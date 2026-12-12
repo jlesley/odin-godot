@@ -13,8 +13,6 @@ example_library_init :: proc "c" (
     // gdext procs MUST be initialized before using the binding!
     gdext.init(library, get_proc_address)
 
-    // MUST be called before using any core classes, singletons, or utility functions
-    godot.init()
 
     initialization.initialize = initialize_example_module
     initialization.deinitialize = uninitialize_example_module
@@ -30,6 +28,10 @@ initialize_example_module :: proc "c" (user_data: rawptr, level: gdext.Initializ
     if level != .Scene {
         return
     }
+
+    // Resolve method binds here, not in the entry function: on Godot 4.8 ClassDB is still
+    // empty when the entry function runs, so every classdb_get_method_bind there returns null.
+    godot.init()
 
     example_class_register()
 }
