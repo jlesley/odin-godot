@@ -46,6 +46,9 @@ engine_class :: proc(class: ^g.Engine_Class, allocator: mem.Allocator) -> (engin
     static_method_count := 0
     instance_method_count := 0
     for method in class.methods {
+        // A virtual is the engine calling us: there is no bind to fetch, and
+        // asking for one is a null bind and an error per method at startup.
+        if method.virtual do continue
         if method.static {
             static_method_count += 1
         } else {
@@ -128,6 +131,7 @@ engine_class :: proc(class: ^g.Engine_Class, allocator: mem.Allocator) -> (engin
     static_method_idx := 0
     instance_method_idx := 0
     for class_method, method_idx in class.methods {
+        if class_method.virtual do continue
         method := Method {
             name        = strings.clone(class_method.name),
             hash        = class_method.hash,

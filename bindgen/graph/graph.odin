@@ -1017,7 +1017,7 @@ _graph_constructor :: proc(graph: ^Graph, api_constructor: ApiClassConstructor) 
         assert(api_arg.default_value == nil, "Unexpected default value in builtin class constructor")
         constructor.args[arg_idx] = Constructor_Arg {
             name = api_arg.name,
-            type = _graph_resolve_type(graph, api_arg.type),
+            type = _graph_resolve_type(graph, _wire_type(api_arg.type)),
         }
     }
 
@@ -1068,18 +1068,15 @@ _graph_engine_method :: proc(graph: ^Graph, api_method: ApiClassMethod) -> Metho
     // assert(api_method.name != "get_char_from_glyph_index")
 
     if return_value, ok := api_method.return_value.(ApiClassMethodReturnValue); ok {
-        return_type_string := return_value.type
-        // Godot 4.6+ adds meta "required" (a non-null object), which is a promise rather than a type.
-        if meta, has_meta := return_value.meta.(string); has_meta && meta != "required" {
-            return_type_string = meta
-        }
-        method.return_type = _graph_resolve_type(graph, return_type_string)
+        // Not the meta: a ptrcall carries every int as int64 and every float as
+        // double whatever the meta says, so the narrow type would be overrun.
+        method.return_type = _graph_resolve_type(graph, _wire_type(return_value.type))
     }
 
     for api_arg, arg_idx in api_method.arguments {
         method.args[arg_idx] = Method_Arg {
             name    = api_arg.name,
-            type    = _graph_resolve_type(graph, api_arg.type),
+            type    = _graph_resolve_type(graph, _wire_type(api_arg.type)),
             default = api_arg.default_value,
         }
     }
@@ -1101,13 +1098,13 @@ _graph_builtin_method :: proc(graph: ^Graph, api_method: ApiBuiltinClassMethod) 
     }
 
     if return_type_string, ok := api_method.return_type.(string); ok {
-        method.return_type = _graph_resolve_type(graph, return_type_string)
+        method.return_type = _graph_resolve_type(graph, _wire_type(return_type_string))
     }
 
     for api_arg, arg_idx in api_method.arguments {
         method.args[arg_idx] = Method_Arg {
             name    = api_arg.name,
-            type    = _graph_resolve_type(graph, api_arg.type),
+            type    = _graph_resolve_type(graph, _wire_type(api_arg.type)),
             default = api_arg.default_value,
         }
     }
@@ -1122,7 +1119,7 @@ _graph_operator :: proc(graph: ^Graph, api_operator: ApiClassOperator) -> Operat
 
     operator := Operator {
         name        = operator_name,
-        return_type = _graph_resolve_type(graph, api_operator.return_type),
+        return_type = _graph_resolve_type(graph, _wire_type(api_operator.return_type)),
         right_type  = nil,
     }
 
@@ -1153,7 +1150,7 @@ _graph_signal :: proc(graph: ^Graph, api_signal: ApiClassSignal) -> Signal {
     for api_arg, arg_idx in api_signal.arguments {
         signal.args[arg_idx] = Signal_Arg {
             name = api_arg.name,
-            type = _graph_resolve_type(graph, api_arg.type),
+            type = _graph_resolve_type(graph, _wire_type(api_arg.type)),
         }
     }
 
@@ -1182,14 +1179,14 @@ _graph_util_proc :: proc(graph: ^Graph, api_util_func: ApiUtilityFunction) -> Ut
     }
 
     if return_type, has_return_type := api_util_func.return_type.(string); has_return_type {
-        util_proc.return_type = _graph_resolve_type(graph, return_type)
+        util_proc.return_type = _graph_resolve_type(graph, _wire_type(return_type))
     }
 
     for api_arg, arg_idx in api_util_func.arguments {
         util_proc.args[arg_idx] = Method_Arg {
             default = api_arg.default_value,
             name    = api_arg.name,
-            type    = _graph_resolve_type(graph, api_arg.type),
+            type    = _graph_resolve_type(graph, _wire_type(api_arg.type)),
         }
     }
 
@@ -1439,3 +1436,12 @@ graph_relationship_pass :: proc(graph: ^Graph, api: ^Api) {
     See the License for the specific language governing permissions and
     limitations under the License.
 */
+
+// What a value is on the ptrcall wire. Godot encodes every float argument and
+// return as a double (PtrToArg<float> reads a double*), so the API's "float"
+// is f64 there. Struct members and native structs are not on the wire and keep
+// their declared width.
+_wire_type :: proc(t: string) -> string {
+    if t == "float" do return "double"
+    return t
+}

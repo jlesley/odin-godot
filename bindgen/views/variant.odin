@@ -292,7 +292,9 @@ variant :: proc(class: ^g.Builtin_Class, allocator: mem.Allocator) -> (variant: 
         instance_method_idx := 0
         for class_method, method_idx in class.methods {
             method := Method {
-                name        = fmt.aprintf("%v_%v", class.snake_name, class_method.name),
+                // The template adds the class prefix to the proc name; the engine
+                // looks the method up by its bare name.
+                name        = strings.clone(class_method.name),
                 hash        = class_method.hash,
                 args        = make([]Method_Arg, len(class_method.args)),
                 vararg      = class_method.vararg,

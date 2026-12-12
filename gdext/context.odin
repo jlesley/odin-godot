@@ -22,6 +22,10 @@ godot_allocator_proc :: proc(
         if ptr == nil {
             return nil, .Out_Of_Memory
         }
+        // Odin's .Alloc promises zeroed memory; Godot's mem_alloc does not.
+        if mode == .Alloc {
+            mem.zero(ptr, size)
+        }
         return mem.byte_slice(ptr, size), nil
 
     case .Free:
@@ -39,9 +43,14 @@ godot_allocator_proc :: proc(
             }
             return mem.byte_slice(ptr, size), nil
         }
-        ptr = mem_realloc(ptr, cast(c.size_t)size)
+        // Grow the old block, not a null one: realloc(nil) is a fresh allocation
+        // and lost everything the caller had in it.
+        ptr = mem_realloc(old_memory, cast(c.size_t)size)
         if ptr == nil {
             return nil, .Out_Of_Memory
+        }
+        if mode == .Resize && size > old_size {
+            mem.zero(rawptr(uintptr(ptr) + uintptr(old_size)), size - old_size)
         }
         return mem.byte_slice(ptr, size), nil
 
