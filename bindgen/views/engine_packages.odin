@@ -15,6 +15,8 @@ Package_Class :: struct {
 Godot_Package :: struct {
     classes:    []Package_Class,
     inits:      []string,
+    editor_inits: [dynamic]string,
+    core_inits:   [dynamic]string,
     functions:  []Function,
     enums:      []Enum,
     bit_fields: []Bit_Field,
@@ -36,6 +38,7 @@ Function_Arg :: struct {
 
 Singleton :: struct {
     name:       string,
+    godot_name: string,
     snake_name: string,
     type:       string,
 }
@@ -60,7 +63,12 @@ godot_package :: proc(graph: ^g.Graph, allocator: mem.Allocator) -> (core: Godot
 
     class_idx := 0
     for class, init_idx in graph.engine_classes {
-        core.inits[init_idx] = names.clone_string(class.snake_name)
+        // Editor classes are registered only in the editor; resolving them in a game is ~500 null binds.
+        if class.api_type == .Editor {
+            append(&core.editor_inits, names.clone_string(class.snake_name))
+        } else {
+            append(&core.core_inits, names.clone_string(class.snake_name))
+        }
 
         if slice.contains(declared_builtins, class.godot_name) {
             continue
@@ -139,6 +147,7 @@ godot_package :: proc(graph: ^g.Graph, allocator: mem.Allocator) -> (core: Godot
     for singleton, singleton_idx in graph.singletons {
         core.singletons[singleton_idx] = Singleton {
             name       = names.clone_string(singleton.odin_name),
+            godot_name = names.clone_string(singleton.godot_name),
             snake_name = names.clone_string(singleton.snake_name),
             type       = resolve_qualified_type(singleton.type, "godot:godot"),
         }

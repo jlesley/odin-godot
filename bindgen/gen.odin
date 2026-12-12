@@ -4,9 +4,10 @@ package bindgen
 import "../temple"
 import "base:runtime"
 import "core:fmt"
-import "core:io"
+import "core:strings"
 import "core:mem"
-import "core:os"
+import os "core:os/old"
+import os2 "core:os"
 import "core:thread"
 
 import g "graph"
@@ -16,25 +17,18 @@ import "views"
 UNIX_ALLOW_READ_WRITE_ALL :: 0o666
 
 open_write_template :: proc(file_path: string, view: $T, template: temple.Compiled(T)) {
-    fhandle, ferr := os.open(file_path, os.O_CREATE | os.O_TRUNC | os.O_RDWR, UNIX_ALLOW_READ_WRITE_ALL)
-    if ferr != 0 {
-        fmt.eprintfln("Error opening %v", file_path)
-        return
-    }
-    defer {
-        os.flush(fhandle)
-        os.close(fhandle)
-    }
+    // Render into memory and write once: streaming straight into a core:os File asserted on
+    // this Odin nightly (its stream procedure came back nil), and the legacy os.open failed silently.
+    sb := strings.builder_make()
+    defer strings.builder_destroy(&sb)
 
-    fstream := os.stream_from_handle(fhandle)
-    flusher, flusher_ok := io.to_flusher(fstream)
-    defer if flusher_ok {
-        io.flush(flusher)
-    }
-
-    _, terr := template.with(fstream, view)
+    _, terr := template.with(strings.to_stream(&sb), view)
     if terr != nil {
         fmt.eprintfln("Error writing template %v (%v): %v", typeid_of(T), file_path, terr)
+        return
+    }
+    if werr := os2.write_entire_file(file_path, sb.buf[:]); werr != nil {
+        fmt.eprintfln("Error writing %v: %v", file_path, werr)
     }
 }
 
@@ -49,7 +43,7 @@ codegen_godot :: proc(task: thread.Task) {
     view := views.godot_package(graph, allocator = allocator)
     open_write_template("godot/godot.gen.odin", view, core_template)
 
-    free_all(allocator)
+    // No free_all: on current Odin the heap allocator honours Free_All and would free the whole graph.
 }
 
 codegen_engine_class :: proc(task: thread.Task) {
@@ -64,7 +58,7 @@ codegen_engine_class :: proc(task: thread.Task) {
         open_write_template(file_path, view, engine_class_template)
     }
 
-    free_all(allocator)
+    // No free_all: on current Odin the heap allocator honours Free_All and would free the whole graph.
 }
 
 codegen_native_structs :: proc(task: thread.Task) {
@@ -78,7 +72,7 @@ codegen_native_structs :: proc(task: thread.Task) {
     view := views.native_structs(graph, allocator = allocator)
     open_write_template("godot/structs.gen.odin", view, structs_template)
 
-    free_all(allocator)
+    // No free_all: on current Odin the heap allocator honours Free_All and would free the whole graph.
 }
 
 codegen_variant :: proc(task: thread.Task) {
@@ -93,7 +87,7 @@ codegen_variant :: proc(task: thread.Task) {
         open_write_template(file_path, view, variant_template)
     }
 
-    free_all(allocator)
+    // No free_all: on current Odin the heap allocator honours Free_All and would free the whole graph.
 }
 
 generate_bindings :: proc(graph: g.Graph, options: Options) {
@@ -102,7 +96,7 @@ generate_bindings :: proc(graph: g.Graph, options: Options) {
     views.map_types_to_imports(graph, options.map_mode)
 
     if options.job_count == 1 {
-        codegen_godot(thread.Task{data = &graph})\
+        codegen_godot(thread.Task{data = &graph})
         codegen_native_structs(thread.Task{data = &graph})
         for &builtin_class in graph.builtin_classes {
             codegen_variant(thread.Task{data = &builtin_class})
@@ -146,3 +140,4 @@ generate_bindings :: proc(graph: g.Graph, options: Options) {
     See the License for the specific language governing permissions and
     limitations under the License.
 */
+

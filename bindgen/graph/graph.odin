@@ -915,11 +915,18 @@ _graph_resolve_type :: proc(graph: ^Graph, type_specifier: Type_Specifier) -> An
 				//"type": "typeddictionary::Color;Color",
 				//extension_api.json line 129285 in GraphEdit inherits Control, core
 				//"type": "typeddictionary::int;String",
+                // Bound as a plain Dictionary: the element types are a hint, the layout is the same.
+                return _graph_resolve_type(graph, cast(string)"Dictionary")
 				}
             case:
                 panic("Unexpected type prefix before ::")
             }
         }
+    }
+
+    // Godot 4.8: a pointer to a C function type from the interface header; opaque to the bindings.
+    if strings.contains(cast(string)godot_name, "GDExtensionInitializationFunction") {
+        godot_name = names.Godot_Name("void*")
     }
 
     ptr_idx := strings.index_rune(cast(string)godot_name, '*')
@@ -1061,7 +1068,11 @@ _graph_engine_method :: proc(graph: ^Graph, api_method: ApiClassMethod) -> Metho
     // assert(api_method.name != "get_char_from_glyph_index")
 
     if return_value, ok := api_method.return_value.(ApiClassMethodReturnValue); ok {
-        return_type_string := return_value.meta.(string) or_else return_value.type
+        return_type_string := return_value.type
+        // Godot 4.6+ adds meta "required" (a non-null object), which is a promise rather than a type.
+        if meta, has_meta := return_value.meta.(string); has_meta && meta != "required" {
+            return_type_string = meta
+        }
         method.return_type = _graph_resolve_type(graph, return_type_string)
     }
 

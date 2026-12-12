@@ -2,7 +2,7 @@ package bindgen
 
 import "core:encoding/json"
 import "core:fmt"
-import "core:os"
+import os "core:os/old"
 import "core:strconv"
 import "core:strings"
 import "core:time"
@@ -73,7 +73,7 @@ parse_args :: proc(options: ^Options) -> (ok: bool) {
 }
 
 load_api :: proc(options: Options) -> (api: ^g.Api, ok: bool) {
-    data := os.read_entire_file(options.api_file) or_return
+    data := os.read_entire_file_from_filename(options.api_file) or_return
     defer delete(data)
 
     api = new(g.Api)
@@ -112,6 +112,9 @@ main :: proc() {
 
     fmt.println("Running Pass: TDG")
     g.graph_relationship_pass(&graph, api)
+
+    // The template table is filled at runtime; nothing else calls this, so every render was a nil call.
+    init_templates()
 
     fmt.printfln("Running Codegen (%v)", api.version.full_name)
     generate_bindings(graph, options)
